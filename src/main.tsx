@@ -24,8 +24,10 @@ type EntryDraft = {
   date: string;
   periodStart: string;
   periodEnd: string;
+  bleedingEnd: string;
   pmddWave: WaveLevel;
   sleepHours: number;
+  pillTaken: boolean;
   medicine: boolean;
   medicineMemo: string;
   endLevel: number;
@@ -46,8 +48,10 @@ const defaultDraft: EntryDraft = {
   date: today,
   periodStart: '',
   periodEnd: '',
+  bleedingEnd: '',
   pmddWave: 'middle',
   sleepHours: 7,
+  pillTaken: false,
   medicine: false,
   medicineMemo: '',
   endLevel: 4,
@@ -78,10 +82,29 @@ function makeId() {
   return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-function isEntryDraft(value: unknown): value is EntryDraft {
+function normalizeDraft(value: Partial<EntryDraft>): EntryDraft {
+  return {
+    ...defaultDraft,
+    ...value,
+    bleedingEnd: value.bleedingEnd ?? value.periodEnd ?? '',
+    pillTaken: value.pillTaken ?? false,
+  };
+}
+
+function isEntryDraft(value: unknown): value is Partial<EntryDraft> {
   if (!value || typeof value !== 'object') return false;
   const draft = value as Partial<EntryDraft>;
   return typeof draft.date === 'string' && ['light', 'middle', 'heavy'].includes(String(draft.pmddWave));
+}
+
+function normalizeEntry(value: Partial<Entry>): Entry {
+  const now = new Date().toISOString();
+  return {
+    ...normalizeDraft(value),
+    id: value.id ?? makeId(),
+    createdAt: value.createdAt ?? now,
+    updatedAt: value.updatedAt ?? now,
+  };
 }
 
 function loadEntries(): Entry[] {
@@ -89,7 +112,7 @@ function loadEntries(): Entry[] {
   if (stored) {
     try {
       const parsed = JSON.parse(stored);
-      if (Array.isArray(parsed)) return parsed;
+      if (Array.isArray(parsed)) return parsed.filter(isEntryDraft).map(normalizeEntry);
     } catch {
       return [];
     }
@@ -101,8 +124,7 @@ function loadEntries(): Entry[] {
   try {
     const parsed = JSON.parse(legacy);
     if (!isEntryDraft(parsed)) return [];
-    const now = new Date().toISOString();
-    return [{ ...defaultDraft, ...parsed, id: makeId(), createdAt: now, updatedAt: now }];
+    return [normalizeEntry(parsed)];
   } catch {
     return [];
   }
@@ -118,15 +140,17 @@ function formatTime(value: string) {
 }
 
 function buildExportText(entry: EntryDraft) {
-  const periodDays = daysBetween(entry.periodStart, entry.periodEnd);
+  const periodDays = daysBetween(entry.periodStart, entry.bleedingEnd || entry.periodEnd);
 
   return [
     `日付: ${entry.date}`,
     `生理開始: ${entry.periodStart || '未入力'}`,
     `生理終了: ${entry.periodEnd || '未入力'}`,
+    `出血が終わった日: ${entry.bleedingEnd || '未入力'}`,
     `日数: ${periodDays ? `${periodDays}日` : '未計算'}`,
     `PMDD波: ${waveLabels[entry.pmddWave]}`,
     `睡眠: ${entry.sleepHours}時間`,
+    `ピル: ${entry.pillTaken ? '飲んだ' : '飲んでない'}`,
     `頓服: ${entry.medicine ? 'あり' : 'なし'} ${entry.medicineMemo}`,
     `「もう終わりだ」レベル: ${entry.endLevel}/10`,
     `活動量: ${entry.activity}%`,
@@ -145,7 +169,7 @@ function App() {
     () => [...entries].sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt.localeCompare(a.updatedAt)),
     [entries],
   );
-  const periodDays = daysBetween(draft.periodStart, draft.periodEnd);
+  const periodDays = daysBetween(draft.periodStart, draft.bleedingEnd || draft.periodEnd);
   const latestEntry = sortedEntries[0];
 
   React.useEffect(() => {
@@ -181,7 +205,7 @@ function App() {
 
   const editEntry = (entry: Entry) => {
     const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...entryDraft } = entry;
-    setDraft(entryDraft);
+    setDraft(normalizeDraft(entryDraft));
     setEditingId(entry.id);
     setNotice('編集中');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -263,6 +287,15 @@ function App() {
             />
           </label>
         </div>
+
+        <label className="field field-spaced">
+          <span>出血が終わった日</span>
+          <input
+            type="date"
+            value={draft.bleedingEnd}
+            onChange={(event) => update('bleedingEnd', event.target.value)}
+          />
+        </label>
       </section>
 
       <section className="panel">
@@ -341,6 +374,26 @@ function App() {
           <Pill aria-hidden="true" />
           ケア
         </h2>
+        <div className="care-block">
+          <span className="block-label">ピル</span>
+          <div className="binary-segmented">
+            <button
+              className={draft.pillTaken ? 'active' : ''}
+              onClick={() => update('pillTaken', true)}
+              type="button"
+            >
+              飲んだ
+            </button>
+            <button
+              className={!draft.pillTaken ? 'active' : ''}
+              onClick={() => update('pillTaken', false)}
+              type="button"
+            >
+              飲んでない
+            </button>
+          </div>
+        </div>
+
         <label className="toggle-row">
           <span>頓服</span>
           <input
@@ -405,7 +458,7 @@ function App() {
         ) : (
           <div className="records-list">
             {sortedEntries.map((entry) => {
-              const entryDays = daysBetween(entry.periodStart, entry.periodEnd);
+              const entryDays = daysBetween(entry.periodStart, entry.bleedingEnd || entry.periodEnd);
               return (
                 <article className="record-card" key={entry.id}>
                   <div className="record-main">
@@ -417,7 +470,9 @@ function App() {
                   </div>
                   <div className="record-details">
                     <span>周期 {entryDays ? `${entryDays}日` : '--'}</span>
+                    <span>出血終了 {entry.bleedingEnd || '--'}</span>
                     <span>睡眠 {entry.sleepHours}h</span>
+                    <span>ピル {entry.pillTaken ? '飲んだ' : '未'}</span>
                     <span>活動 {entry.activity}%</span>
                     <span>頓服 {entry.medicine ? 'あり' : 'なし'}</span>
                     <span>note {entry.noteWriting ? 'できた' : 'まだ'}</span>

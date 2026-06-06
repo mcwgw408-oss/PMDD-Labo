@@ -161,6 +161,10 @@ h2 svg,
   margin-top: 14px;
 }
 
+.field-spaced {
+  margin-top: 14px;
+}
+
 .field span,
 .range-field span,
 .toggle-row span {
@@ -206,6 +210,7 @@ textarea:focus {
 }
 
 .segmented button,
+.binary-segmented button,
 .primary-button,
 .export-button,
 .ghost-button {
@@ -220,9 +225,33 @@ textarea:focus {
   background: #f7edf0;
 }
 
-.segmented button.active {
+.segmented button.active,
+.binary-segmented button.active {
   color: #fff;
   background: #a83c66;
+}
+
+.care-block {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.block-label {
+  color: #5e4551;
+  font-size: 0.92rem;
+  font-weight: 800;
+}
+
+.binary-segmented {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.binary-segmented button {
+  color: #71415a;
+  background: #f7edf0;
 }
 
 .range-field {
